@@ -45,53 +45,47 @@
     }
 
     .app-nav {
-      position: fixed;
-      top: 0;
-      left: 10;
-      right: 0;
-      z-index: 1;
-      padding: 0rem 1rem 0rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-      background: rgba(17, 17, 24, 0.95);
-      backdrop-filter: blur(8px);
-      margin-bottom: 0;
-      text-align: left;
-      line-height: 1.2;
-      display: flex;
-      justify-content: flex-start;
-      align-items: center;
-      gap: 1rem;
-      flex-wrap: wrap;
-      min-height: 2.2rem;
-      visibility: hidden;
-      opacity: 0;
+      display: none !important;
+    }
+
+    .site-nav-dropdown {
+      position: relative;
+      margin: 0 1.5rem 1rem;
+    }
+
+    .site-nav-dropdown::after {
+      position: absolute;
+      top: 50%;
+      right: 0.85rem;
+      width: 0.45rem;
+      height: 0.45rem;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      content: '';
       pointer-events: none;
-      transition: opacity 0.12s ease;
+      transform: translateY(-70%) rotate(45deg);
     }
 
-    .app-nav.visible {
-      visibility: visible;
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .app-nav a {
-      margin: 0;
-      padding: 0.2rem 0.6rem;
-      border-radius: 999px;
+    .site-nav-dropdown select {
+      width: 100%;
+      padding: 0.65rem 2rem 0.65rem 0.75rem;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 0.45rem;
+      appearance: none;
+      background: rgba(17, 17, 24, 0.95);
       color: #e8defc;
-      font-weight: 600;
-      transition: background-color 0.2s ease, color 0.2s ease;
-      display: inline-flex;
-      align-items: center;
-      white-space: nowrap;
+      cursor: pointer;
+      font: inherit;
     }
 
-    .app-nav a:hover,
-    .app-nav a:focus {
-      background-color: rgba(180, 140, 255, 0.18);
-      color: #fff;
-      text-decoration: none;
+    .site-nav-dropdown select:focus-visible {
+      outline: 2px solid var(--theme-color, #b48cff);
+      outline-offset: 2px;
+    }
+
+    .site-nav-dropdown option {
+      background: #111118;
+      color: #e8defc;
     }
 
     .sidebar .app-name img,
@@ -222,17 +216,86 @@
       logo: 'images/BrawlDocs_Logo_Text.png',
       plugins: [
         function (hook) {
-          function updateNavbarVisibility() {
+          function setupSidebarNavigation() {
             const nav = document.querySelector('.app-nav');
-            if (!nav) return;
+            const sidebar = document.querySelector('.sidebar-nav');
+            const navLinks = nav ? Array.from(nav.querySelectorAll('a')) : [];
+            if (!navLinks || !navLinks.length || !sidebar) return;
 
-            const isCoverPage = !window.location.hash || window.location.hash === '#' || window.location.hash === '#/' || window.location.hash === '#/README';
-            if (isCoverPage) {
-              nav.classList.remove('visible');
-            } else {
-              nav.classList.add('visible');
+            const existing = sidebar.querySelector('.site-nav-dropdown');
+            if (existing) {
+              const existingSelect = existing.querySelector('select');
+              const existingOptions = existingSelect ? Array.from(existingSelect.options) : [];
+              const optionsMatch = existingOptions.length === navLinks.length &&
+                navLinks.every((link, index) =>
+                  existingOptions[index].value === link.getAttribute('href') &&
+                  existingOptions[index].textContent === link.textContent.trim()
+                );
+              const selectedLink = navLinks.find((link) => link.classList.contains('active'));
+              const selectedHref = selectedLink
+                ? selectedLink.getAttribute('href')
+                : getSelectedNavigationHref(navLinks);
+              if (optionsMatch && existingSelect.value === selectedHref) return;
+              existing.remove();
             }
+
+            const dropdown = document.createElement('div');
+            dropdown.className = 'site-nav-dropdown';
+
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', 'Site navigation');
+
+            navLinks.forEach((link) => {
+              const option = document.createElement('option');
+              option.value = link.getAttribute('href');
+              option.textContent = link.textContent.trim();
+              select.appendChild(option);
+            });
+
+            const selectedLink = navLinks.find((link) => link.classList.contains('active'));
+            select.value = selectedLink
+              ? selectedLink.getAttribute('href')
+              : getSelectedNavigationHref(navLinks);
+            select.addEventListener('change', () => {
+              window.location.hash = select.value;
+            });
+
+            dropdown.appendChild(select);
+            sidebar.insertBefore(dropdown, sidebar.firstChild);
           }
+
+          function getSelectedNavigationHref(navLinks) {
+            function normalizeRoute(route) {
+              const path = (route || '#/').split('?')[0];
+              return path === '#/' ? '#/' : path.replace(/\/+$/, '');
+            }
+
+            const currentRoute = normalizeRoute(window.location.hash);
+            let selectedHref = null;
+            let selectedRouteLength = -1;
+
+            navLinks.forEach((link) => {
+              const href = link.getAttribute('href');
+              const route = normalizeRoute(href);
+              const isCurrentRoute = route === '#/'
+                ? currentRoute === '#/'
+                : currentRoute === route || currentRoute.startsWith(route + '/');
+              if (isCurrentRoute && route.length > selectedRouteLength) {
+                selectedHref = href;
+                selectedRouteLength = route.length;
+              }
+            });
+
+            return selectedHref || navLinks[0].getAttribute('href');
+          }
+
+          const sidebarNavigationObserver = new MutationObserver(setupSidebarNavigation);
+          sidebarNavigationObserver.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class', 'href']
+          });
 
           function setupMobileToc() {
             const toc = document.querySelector('aside.toc-nav');
@@ -266,17 +329,17 @@
           }
 
           hook.ready(function () {
-            setTimeout(updateNavbarVisibility, 0);
+            setTimeout(setupSidebarNavigation, 0);
             setTimeout(setupMobileToc, 0);
           });
 
           hook.mounted(function () {
-            updateNavbarVisibility();
+            setupSidebarNavigation();
             setupMobileToc();
           });
 
           hook.doneEach(function () {
-            updateNavbarVisibility();
+            setTimeout(setupSidebarNavigation, 0);
             setTimeout(setupMobileToc, 0);
           });
 
